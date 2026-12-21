@@ -1,0 +1,24 @@
+# Plantilla de perfiles de dbt (copia este archivo a profiles.yml).
+# profiles.yml esta en .gitignore: NUNCA subas credenciales al repositorio.
+#
+# Define estas variables de entorno antes de ejecutar dbt:
+#   SNOWFLAKE_ACCOUNT    (obligatoria)
+#   SNOWFLAKE_USER       (obligatoria)
+#   SNOWFLAKE_PASSWORD   (obligatoria)
+#   SNOWFLAKE_WAREHOUSE  (por defecto: ZOMATO_WH)
+#   SNOWFLAKE_DATABASE   (por defecto: ZOMATO)
+#   SNOWFLAKE_ROLE       (por defecto: DBT_ROLE)
+#   SNOWFLAKE_SCHEMA     (por defecto: STAGING)
+zomato:
+  outputs:
+    dev:
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE', 'ZOMATO') }}"
+      password: "{{ env_var('SNOWFLAKE_PASSWORD') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'DBT_ROLE') }}"
+      schema: "{{ env_var('SNOWFLAKE_SCHEMA', 'STAGING') }}"
+      threads: 4
+      type: snowflake
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'ZOMATO_WH') }}"
+  target: dev
