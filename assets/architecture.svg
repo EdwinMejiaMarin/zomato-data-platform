@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420" role="img" aria-labelledby="title desc">
+  <title id="title">Zomato Data Platform batch architecture</title>
+  <desc id="desc">Airflow ingests staged files into Snowflake RAW; dbt builds staging and marts; an LLM enriches reviews; dbt builds AI marts; Streamlit apps serve RAG chat and text-to-SQL.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8b949e"/>
+    </marker>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#161b22"/>
+      <stop offset="1" stop-color="#0d1117"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="958" height="418" rx="16" fill="url(#bg)" stroke="#30363d"/>
+  <text x="28" y="38" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#e6edf3">Zomato Data Platform · batch architecture</text>
+  <text x="28" y="60" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#8b949e">Airflow orchestrates ingestion, dbt transformations/tests and LLM review enrichment on Snowflake</text>
+
+  <!-- Box 1 -->
+  <rect x="24" y="86" width="204" height="278" rx="12" fill="#0d1117" stroke="#30363d"/>
+  <rect x="24" y="86" width="204" height="6" rx="3" fill="#f0883e"/>
+  <text x="40" y="118" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="700" fill="#f0883e">1 · SOURCE &amp; STAGE</text>
+  <text x="40" y="146" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11.5" fill="#e6edf3">@ZOMATO_RAW_STAGE</text>
+  <text x="40" y="172" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#c9d1d9">restaurants · users · food</text>
+  <text x="40" y="192" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#c9d1d9">menu · orders · order_items</text>
+  <text x="40" y="212" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#c9d1d9">reviews</text>
+  <line x1="40" y1="232" x2="212" y2="232" stroke="#30363d"/>
+  <text x="40" y="256" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#8b949e">Snowflake internal stage</text>
+  <text x="40" y="274" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#8b949e">10M orders · 300K reviews</text>
+  <text x="40" y="292" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#8b949e">552 cities · 148K restaurants</text>
+
+  <!-- Arrow 1 -->
+  <line x1="228" y1="205" x2="249" y2="205" stroke="#8b949e" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="239" y="195" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="9.5" fill="#8b949e" text-anchor="middle">COPY</text>
+
+  <!-- Box 2 -->
+  <rect x="252" y="86" width="204" height="278" rx="12" fill="#0d1117" stroke="#30363d"/>
+  <rect x="252" y="86" width="204" height="6" rx="3" fill="#58a6ff"/>
+  <text x="268" y="118" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="700" fill="#58a6ff">2 · ORCHESTRATION</text>
+  <text x="268" y="146" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#e6edf3">Apache Airflow 3</text>
+  <text x="268" y="166" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11.5" fill="#e6edf3">zomato_batch · @daily</text>
+  <line x1="268" y1="180" x2="440" y2="180" stroke="#30363d"/>
+  <circle cx="276" cy="202" r="9" fill="#1f6feb"/>
+  <text x="276" y="206" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+  <text x="292" y="206" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11" fill="#c9d1d9">reload_raw</text>
+  <circle cx="276" cy="228" r="9" fill="#1f6feb"/>
+  <text x="276" y="232" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+  <text x="292" y="232" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11" fill="#c9d1d9">dbt_build_core</text>
+  <circle cx="276" cy="254" r="9" fill="#8957e5"/>
+  <text x="276" y="258" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+  <text x="292" y="258" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11" fill="#c9d1d9">enrich_reviews</text>
+  <circle cx="276" cy="280" r="9" fill="#1f6feb"/>
+  <text x="276" y="284" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+  <text x="292" y="284" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11" fill="#c9d1d9">dbt_build_ai</text>
+  <text x="268" y="320" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#8b949e">Docker Compose · Postgres</text>
+  <text x="268" y="338" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#8b949e">LocalExecutor · FAB auth</text>
+
+  <!-- Arrow 2 -->
+  <line x1="456" y1="205" x2="477" y2="205" stroke="#8b949e" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="467" y="195" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="9.5" fill="#8b949e" text-anchor="middle">dbt</text>
+
+  <!-- Box 3 -->
+  <rect x="480" y="86" width="204" height="278" rx="12" fill="#0d1117" stroke="#30363d"/>
+  <rect x="480" y="86" width="204" height="6" rx="3" fill="#ff7b72"/>
+  <text x="496" y="118" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="700" fill="#ff7b72">3 · WAREHOUSE &amp; DBT</text>
+  <text x="496" y="146" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#e6edf3">Snowflake ZOMATO</text>
+  <text x="496" y="170" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11" fill="#c9d1d9">RAW → STAGING → MARTS</text>
+  <text x="496" y="190" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11" fill="#c9d1d9">AI.ENRICHED_REVIEWS</text>
+  <line x1="496" y1="204" x2="668" y2="204" stroke="#30363d"/>
+  <text x="496" y="226" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#c9d1d9">dim_* · fct_* · mart_*</text>
+  <text x="496" y="246" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#c9d1d9">incremental fct models</text>
+  <text x="496" y="266" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#c9d1d9">dbt tests: unique, not_null,</text>
+  <text x="496" y="284" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#c9d1d9">relationships, accepted_values</text>
+  <text x="496" y="320" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#8b949e">dbt build --exclude tag:ai</text>
+  <text x="496" y="338" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#8b949e">dbt build --select tag:ai</text>
+
+  <!-- Arrow 3 -->
+  <line x1="684" y1="205" x2="705" y2="205" stroke="#8b949e" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="695" y="195" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="9.5" fill="#8b949e" text-anchor="middle">SQL</text>
+
+  <!-- Box 4 -->
+  <rect x="708" y="86" width="228" height="278" rx="12" fill="#0d1117" stroke="#30363d"/>
+  <rect x="708" y="86" width="228" height="6" rx="3" fill="#3fb950"/>
+  <text x="724" y="118" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="700" fill="#3fb950">4 · SERVING</text>
+  <text x="724" y="146" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600" fill="#e6edf3">Streamlit apps + marts</text>
+  <text x="724" y="172" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#c9d1d9">• RAG chat over reviews</text>
+  <text x="724" y="192" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#c9d1d9">• Text-to-SQL (SELECT only)</text>
+  <text x="724" y="212" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#c9d1d9">• mart_review_insights</text>
+  <text x="724" y="232" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#c9d1d9">• city revenue &amp; cancellations</text>
+  <text x="724" y="252" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#c9d1d9">• delivery SLA (p50 / p90)</text>
+  <text x="724" y="272" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#c9d1d9">• restaurant performance</text>
+  <line x1="724" y1="290" x2="920" y2="290" stroke="#30363d"/>
+  <text x="724" y="314" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#8b949e">LLM: Gemini via OpenAI SDK</text>
+  <text x="724" y="332" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#8b949e">RAG embeddings cached in Parquet</text>
+
+  <text x="480" y="394" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" fill="#8b949e" text-anchor="middle">Airflow DAG: reload_raw → dbt_build_core → enrich_reviews → dbt_build_ai</text>
+</svg>

@@ -2,73 +2,144 @@
 
 ![dbt](https://img.shields.io/badge/dbt-Snowflake-FF694B?logo=dbt&logoColor=white)
 ![Airflow](https://img.shields.io/badge/Airflow-3.x-017CEE?logo=apacheairflow&logoColor=white)
+![Snowflake](https://img.shields.io/badge/Snowflake-Warehouse-29B5E8?logo=snowflake&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-Apps-FF4B4B?logo=streamlit&logoColor=white)
 
-Proyecto de **analytics engineering end-to-end** sobre datos de Zomato (restaurantes, usuarios, menú, pedidos, ítems y reseñas): ingesta y orquestación con **Apache Airflow**, modelado y pruebas de calidad con **dbt** sobre **Snowflake**, y una capa de **inteligencia artificial** que enriquece reseñas con LLM y expone dos aplicaciones en Streamlit (chat RAG sobre reseñas y text-to-SQL en lenguaje natural).
+![Zomato data platform architecture](assets/architecture.svg)
+
+End-to-end **analytics engineering** project on a 10M-order food-delivery demo dataset: **Apache Airflow 3** orchestrates ingestion and transformations, **dbt** models and tests the warehouse in **Snowflake**, and an **AI layer** enriches reviews with an LLM and exposes two **Streamlit** apps (a RAG chat over reviews and a natural-language text-to-SQL assistant).
 
 ---
 
-## Arquitectura
+## Business problem & KPIs
+
+A delivery marketplace needs one trustworthy view of demand, operations and customer voice instead of ad-hoc extracts. This platform delivers daily-refreshed KPIs for:
+
+| KPI | Business question |
+|---|---|
+| Delivered order rate / cancellation rate | How much demand is lost before delivery? |
+| Delivered GMV and AOV | Where is revenue being generated? |
+| Delivery time p50 / p90 by city and hour | Where are the SLA outliers? |
+| Restaurant performance | Which partners drive volume and satisfaction? |
+| Review topic and sentiment | What are customers complaining about? |
+
+> **Data note:** the warehouse contains a **10M-order demo dataset** (2024-01-01 → 2026-06-30) used to prove the pipeline at scale. The uniform patterns across cities are a property of this generated dataset and should not be read as real Zomato performance.
+
+---
+
+## Snapshot of the warehouse (verified KPIs)
+
+| Metric | Value |
+|---|---:|
+| Orders | **10,000,000** |
+| Delivered orders | **9,150,122 (91.50%)** |
+| Cancelled / refunded | 599,251 (**5.99%**) / 250,627 (**2.51%**) |
+| Delivered GMV | **4.42B** (dataset currency) |
+| Average order value | **482.85** |
+| Cities / restaurants | **552 / 148,541** |
+| Average delivery time | **31.1 min** (median 31.0) |
+| Average customer rating | **4.15 / 5** |
+| Review rows available / LLM-enriched pilot | 300,000 / **30** |
+
+**Top markets:** Bangalore — 1.11M orders, 536.7M GMV; Delhi — 851K orders, 407.1M GMV; Chennai — 779K orders, 355.6M GMV; Hyderabad — 731K, 335.7M; Pune — 734K, 335.1M. Cancellation rates sit at **8.4–8.6%** in the largest cities and reach **10.2%** in smaller markets such as Dewas (2,539 orders) and Jagtial (1,941).
+
+**Top cuisine combinations by GMV:** North Indian + Chinese (465K orders, 223.1M), Indian + Chinese (292K, 138.9M), Indian (342K, 134.1M), North Indian (300K, 122.9M), Chinese (263K, 110.7M), Pizzas (193K, 101.7M).
+
+**Delivery SLA:** `mart_delivery_sla` computes p50/p90 delivery minutes by city and order hour. Examples: Madurai at 20:00 — p50 31.0 min, p90 45.0 min across 4,302 orders.
+
+### Recommendations
+
+1. **Operational focus:** start with cancellation-heavy smaller cities (10%+ vs 8.5% average) and with high-volume cities where a 0.1-point cancellation change moves thousands of orders; combine cancellation rate with GMV to rank markets.
+2. **SLA monitoring:** alert on p90 (not only the average) by city/hour — the average is flat at ~31 minutes, so p90 exposes the tail that drives bad reviews.
+3. **Product mix:** protect the North Indian + Chinese and Biryani/Pizza-style high-GMV combos in top cities; use cuisine-level GMV to guide restaurant acquisition.
+4. **Scale the AI layer before acting on it:** the enrichment pipeline works end-to-end on **30 reviews (5 topics, 3 sentiment labels)**; classify the full 300K review corpus before using `mart_review_insights` for root-cause decisions.
+5. **Productionise:** add dbt source freshness and tests to CI, schedule the DAG in a managed Airflow/Snowflake environment, and deploy the Streamlit apps behind SSO.
+
+---
+
+## Architecture & orchestration
 
 ```text
-                    ┌──────────────────────────────────────────────────────────┐
-                    │                      Apache Airflow 3                    │
-                    │        DAG: zomato_batch  (schedule: @daily)             │
-                    └──────────────────────────────────────────────────────────┘
-                                              │
-          ┌───────────────────────────────────┼─────────────────────────────────┐
-          ▼                                   ▼                                 ▼
-  COPY INTO RAW (Snowflake)         dbt build --exclude tag:ai        python enrich_reviews.py
-  desde stage @ZOMATO_RAW_STAGE     staging + marts core              (Gemini vía API OpenAI)
-          │                                   │                                 │
-          ▼                                   ▼                                 ▼
-  ZOMATO.RAW                        ZOMATO.STAGING / MARTS            ZOMATO.AI.ENRICHED_REVIEWS
-  restaurants, users, food,         dim_*, fct_*, mart_*                        │
-  menu, orders, order_items,                                                  │
-  reviews                                                                     ▼
-          │                                              dbt build --select tag:ai
-          │                                                       │
-          │                                                       ▼
-          │                                            mart_review_insights
-          │
-          ├────────────────► ai/rag_chat.py     (Streamlit · RAG sobre reseñas · embeddings Gemini)
-          └────────────────► ai/text_to_sql.py  (Streamlit · pregunta en español → SQL → Snowflake)
+@ZOMATO_RAW_STAGE (restaurants, users, food, menu, orders, order_items, reviews)
+        │  COPY INTO
+        ▼
+ZOMATO.RAW ──► dbt staging ──► dbt marts (dim_*, fct_*, mart_*)
+        │                              ▲
+        │  enrich_reviews.py           │ dbt build --select tag:ai
+        ▼                              │
+ZOMATO.AI.ENRICHED_REVIEWS ──► mart_review_insights
+        │
+        ├── ai/rag_chat.py      (Streamlit · RAG over reviews · Gemini embeddings)
+        └── ai/text_to_sql.py   (Streamlit · Spanish question → SQL → Snowflake)
 ```
 
-**Flujo del DAG `zomato_batch`:**
+**DAG `zomato_batch` (schedule `@daily`):**
 
-1. `reload_raw` — `COPY INTO` de las tablas RAW desde el stage de Snowflake.
-2. `dbt_build_core` — `dbt build --exclude tag:ai` (staging + dimensiones/factores/marts).
-3. `enrich_reviews` — clasifica reseñas nuevas con un LLM (sentimiento, score, tópico, problema clave).
-4. `dbt_build_ai` — `dbt build --select tag:ai` para construir `mart_review_insights`.
+1. `reload_raw` — `COPY INTO` the RAW tables from the Snowflake stage.
+2. `dbt_build_core` — `dbt build --exclude tag:ai` (staging + dimensions/facts/marts).
+3. `enrich_reviews` — classifies new reviews with an LLM (sentiment, score, topic, key issue).
+4. `dbt_build_ai` — `dbt build --select tag:ai` to build `mart_review_insights`.
 
 ---
 
-## Stack tecnológico
+## Stack
 
-| Capa | Tecnología |
+| Layer | Technology |
 |---|---|
-| Almacenamiento y cómputo | Snowflake (`ZOMATO` — esquemas `RAW`, `STAGING`, `MARTS`, `AI`) |
-| Transformación y calidad | dbt Core + `dbt-snowflake` (modelos, tests, incrementalidad) |
-| Orquestación | Apache Airflow 3 en Docker (LocalExecutor, Postgres, FAB auth) |
-| Inteligencia artificial | Python + SDK `openai` apuntando a la API compatible de Gemini |
-| Aplicaciones | Streamlit, pandas, NumPy, pyarrow (cache de embeddings en Parquet) |
-| Secretos | Variables de entorno + archivos `.env` y `profiles.yml` fuera de Git |
+| Storage & compute | Snowflake (`ZOMATO`: `RAW`, `STAGING`, `MARTS`, `AI`) |
+| Transformation & quality | dbt Core + `dbt-snowflake` (models, tests, incremental models) |
+| Orchestration | Apache Airflow 3 in Docker (LocalExecutor, Postgres, FAB auth) |
+| AI | Python + OpenAI SDK pointed at the Gemini-compatible API |
+| Apps | Streamlit, pandas, NumPy, pyarrow (Parquet embedding cache) |
+| Secrets | Environment variables + `.env` and `profiles.yml` kept out of Git |
 
 ---
 
-## Estructura del repositorio
+## Data model
+
+### Staging (views)
+
+| Model | Description |
+|---|---|
+| `stg_restaurants` | Restaurants, city, cuisine, rating, cost for two |
+| `stg_users` | Users and demographic attributes |
+| `stg_food` | Dish catalogue (vegetarian / non-vegetarian) |
+| `stg_menu` | Dish–restaurant–price relationship |
+| `stg_orders` | Orders with status, delivered flag, amounts, taxes, times |
+| `stg_order_items` | Order line items |
+| `stg_reviews` | Reviews (rating and text) |
+
+### Marts (tables)
+
+| Model | Type | Description |
+|---|---|---|
+| `dim_customer` | Dimension | Customers with age segment (Gen Z, Millennials, Gen X, Boomer) |
+| `dim_date` | Dimension | Calendar 2024–2026 with year, month, day and weekend flag |
+| `dim_food` | Dimension | Dish catalogue |
+| `dim_restaurants` | Dimension | Cleaned restaurants |
+| `fct_orders` | Fact · incremental | Orders deduplicated by `order_id` (`merge`) |
+| `fct_order_items` | Fact · incremental | Order items enriched with order context |
+| `mart_daily_city_revenueve` | Mart | Orders, cancellation rate, GMV and AOV by day and city |
+| `mart_delivery_sla` | Mart | Delivery time p50 and p90 by city and hour (delivered orders) |
+| `mart_restaurant_performance` | Mart | Orders, revenue, average rating and delivery time per restaurant |
+| `mart_review_insights` | Mart · `tag: ai` | LLM-enriched reviews by city, topic, sentiment, stars and flagged issues |
+
+**Data quality:** YAML tests (`unique`, `not_null`, `accepted_values`, `relationships`) plus generic dbt tests. `fct_orders` and `fct_order_items` use `unique_key`, `incremental_strategy='merge'` and `on_schema_change='append_new_columns'`.
+
+---
+
+## Repository structure
 
 ```text
 .
 ├── models/
-│   ├── staging/                 # Vistas stg_* + definiciones de fuentes y tests
-│   │   ├── _sources.yml         # Fuentes RAW y AI
+│   ├── staging/                 # stg_* views, sources and tests
+│   │   ├── _sources.yml
 │   │   ├── _ai_sources.yml
 │   │   ├── _staging.yml
 │   │   └── stg_*.sql
-│   └── marts/                   # Tablas finales: dimensiones, hechos y marts
+│   └── marts/                   # Dims, facts and marts
 │       ├── _marts.yml
 │       ├── dim_*.sql
 │       ├── fct_*.sql
@@ -76,139 +147,106 @@ Proyecto de **analytics engineering end-to-end** sobre datos de Zomato (restaura
 ├── macros/generate_schema_name.sql
 ├── analyses/ · seeds/ · snapshots/ · tests/
 ├── ai/
-│   ├── enrich_reviews.py        # Enriquecimiento LLM de reseñas → ZOMATO.AI.ENRICHED_REVIEWS
-│   ├── rag_chat.py              # App Streamlit: chat RAG sobre reseñas
-│   ├── text_to_sql.py           # App Streamlit: preguntas en lenguaje natural → SQL
+│   ├── enrich_reviews.py        # LLM review enrichment → ZOMATO.AI.ENRICHED_REVIEWS
+│   ├── rag_chat.py              # Streamlit RAG chat over reviews
+│   ├── text_to_sql.py           # Streamlit natural language → SQL
 │   ├── review_embeddings_cache.parquet
 │   └── .env.example
 ├── airflow/
-│   ├── dags/zomato_batch.py     # DAG diario
-│   ├── Dockerfile               # Imagen Airflow 3 + proveedores + venv de dbt
+│   ├── dags/zomato_batch.py     # Daily DAG
+│   ├── Dockerfile               # Airflow 3 + providers + dbt venv
 │   ├── docker-compose.yaml      # Postgres + api-server, scheduler, dag-processor
 │   └── .env.example
+├── assets/architecture.svg
 ├── dbt_project.yml
-├── profiles.example.yml         # Plantilla de profiles.yml basada en env_var()
+├── profiles.example.yml         # env_var()-based profiles.yml template
 ├── .gitignore
 └── README.md
 ```
 
 ---
 
-## Modelo de datos
+## Setup
 
-### Staging (vistas)
-
-| Modelo | Descripción |
-|---|---|
-| `stg_restaurants` | Restaurantes, ciudad, cocina, rating y costo para dos. |
-| `stg_users` | Usuarios y atributos demográficos. |
-| `stg_food` | Catálogo de platos (vegetariano / no vegetariano). |
-| `stg_menu` | Relación plato–restaurante–precio. |
-| `stg_orders` | Pedidos con estado, entregado, montos, impuestos y tiempos. |
-| `stg_order_items` | Líneas de cada pedido. |
-| `stg_reviews` | Reseñas (rating y comentario). |
-
-### Marts (tablas)
-
-| Modelo | Tipo | Descripción |
-|---|---|---|
-| `dim_customer` | Dimensión | Clientes con segmento de edad (`Gen Z`, `Millennials`, `Gen X`, `Boomer`). |
-| `dim_date` | Dimensión | Calendario 2024–2026 con año, mes, día y fin de semana. |
-| `dim_food` | Dimensión | Catálogo de platos. |
-| `dim_restaurants` | Dimensión | Restaurantes limpios. |
-| `fct_orders` | Hecho · incremental | Pedidos deduplicados por `order_id` (`merge`). |
-| `fct_order_items` | Hecho · incremental | Ítems de pedido con contexto del pedido. |
-| `mart_daily_city_revenueve` | Mart | Pedidos, tasa de cancelación, GMV y AOV por día y ciudad. |
-| `mart_delivery_sla` | Mart | Tiempos de entrega por ciudad y hora (p50 y p90) de pedidos entregados. |
-| `mart_restaurant_performance` | Mart | Pedidos, ingresos, rating promedio y tiempo de entrega por restaurante. |
-| `mart_review_insights` | Mart · `tag: ai` | Reseñas enriquecidas por ciudad, tópico y sentimiento, con estrellas promedio y problemas detectados. |
-
-**Calidad de datos:** tests declarados en YAML (`unique`, `not_null`, `accepted_values`, `relationships`) más los tests genéricos de dbt. `fct_orders` y `fct_order_items` usan `unique_key`, `incremental_strategy='merge'` y `on_schema_change='append_new_columns'`.
-
----
-
-## Puesta en marcha
-
-### 1. Requisitos
-
-- Python 3.12+
-- Docker Desktop (para Airflow)
-- Cuenta de Snowflake con `ZOMATO_RAW_STAGE` y los esquemas `RAW`, `STAGING`, `MARTS`, `AI`
-- dbt y dependencias de Python:
+**Requirements:** Python 3.12+, Docker Desktop (for Airflow), and a Snowflake account with `ZOMATO_RAW_STAGE` and schemas `RAW`, `STAGING`, `MARTS`, `AI`.
 
 ```bash
 pip install dbt-snowflake snowflake-connector-python openai python-dotenv streamlit pandas numpy pyarrow
 ```
 
-### 2. Variables de entorno para dbt
+### 1. dbt environment variables
 
-`profiles.yml` usa `env_var()`; **no contiene credenciales**. Copia la plantilla y define las variables:
+`profiles.yml` uses `env_var()` and contains no credentials. Copy the template and define the variables:
 
 ```powershell
-cd "ruta\al\proyecto"
+cd "path\to\project"
 Copy-Item profiles.example.yml profiles.yml
-
-# Solo para la sesión actual (PowerShell)
-$env:SNOWFLAKE_ACCOUNT  = "tu-cuenta-snowflake"
-$env:SNOWFLAKE_USER     = "tu-usuario@dominio.com"
-$env:SNOWFLAKE_PASSWORD = "tu-password-de-snowflake"
+$env:SNOWFLAKE_ACCOUNT  = "your-snowflake-account"
+$env:SNOWFLAKE_USER     = "you@domain.com"
+$env:SNOWFLAKE_PASSWORD = "your-snowflake-password"
 ```
 
 ```bash
 # Bash
-export SNOWFLAKE_ACCOUNT="tu-cuenta-snowflake"
-export SNOWFLAKE_USER="tu-usuario@dominio.com"
-export SNOWFLAKE_PASSWORD="tu-password-de-snowflake"
+export SNOWFLAKE_ACCOUNT="your-snowflake-account"
+export SNOWFLAKE_USER="you@domain.com"
+export SNOWFLAKE_PASSWORD="your-snowflake-password"
 ```
 
-Variables opcionales y sus valores por defecto: `SNOWFLAKE_WAREHOUSE` (`ZOMATO_WH`), `SNOWFLAKE_DATABASE` (`ZOMATO`), `SNOWFLAKE_ROLE` (`DBT_ROLE`), `SNOWFLAKE_SCHEMA` (`STAGING`).
+Optional variables and defaults: `SNOWFLAKE_WAREHOUSE` (`ZOMATO_WH`), `SNOWFLAKE_DATABASE` (`ZOMATO`), `SNOWFLAKE_ROLE` (`DBT_ROLE`), `SNOWFLAKE_SCHEMA` (`STAGING`).
 
-> En Windows también puedes guardarlas de forma permanente para tu usuario con:
-> `[Environment]::SetEnvironmentVariable("SNOWFLAKE_PASSWORD", "tu-password", "User")` (y repetir para `SNOWFLAKE_ACCOUNT` y `SNOWFLAKE_USER`). Abre una terminal nueva después.
-
-### 3. Ejecutar dbt
+### 2. Run dbt
 
 ```bash
-dbt debug            # valida el perfil y la conexión
-dbt build            # ejecuta modelos + tests (+ snapshots/seeds si existieran)
+dbt debug            # validate profile and connection
+dbt build            # models + tests (+ snapshots/seeds if present)
 dbt run --exclude tag:ai
 dbt run --select tag:ai
 ```
 
-### 4. Aplicaciones de IA
+### 3. AI apps
 
 ```powershell
-Copy-Item ai\.env.example ai\.env   # completa SNOWFLAKE_* y GEMINI_API_KEY
-python ai\enrich_reviews.py         # enriquece reseñas nuevas con el LLM
-streamlit run ai\rag_chat.py        # chat RAG sobre reseñas
-streamlit run ai\text_to_sql.py     # preguntas en lenguaje natural -> SQL
+Copy-Item ai\.env.example ai\.env   # fill SNOWFLAKE_* and GEMINI_API_KEY
+python ai\enrich_reviews.py         # enrich new reviews with the LLM
+streamlit run ai\rag_chat.py        # RAG chat over reviews
+streamlit run ai\text_to_sql.py     # natural language → SQL
 ```
 
-Los scripts cargan `ai/.env` con `python-dotenv`. `ai/enrich_reviews.py` inserta resultados en `ZOMATO.AI.ENRICHED_REVIEWS`; `rag_chat.py` cachea los embeddings en `ai/review_embeddings_cache.parquet` y `text_to_sql.py` solo permite consultas `SELECT` sobre los marts.
+Scripts load `ai/.env` via `python-dotenv`. `enrich_reviews.py` inserts into `ZOMATO.AI.ENRICHED_REVIEWS`; `rag_chat.py` caches embeddings in `ai/review_embeddings_cache.parquet`; `text_to_sql.py` only allows `SELECT` statements over the marts.
 
-### 5. Airflow en Docker
+### 4. Airflow in Docker
 
 ```powershell
 cd airflow
-Copy-Item .env.example .env   # completa credenciales + AIRFLOW_JWT_SECRET
+Copy-Item .env.example .env   # fill credentials + AIRFLOW_JWT_SECRET
 docker compose up -d --build
 ```
 
-- UI: [http://localhost:8080](http://localhost:8080) — usuario `admin` / contraseña `admin` (solo entorno local de desarrollo).
-- Activa el DAG `zomato_batch`.
-- `AIRFLOW_JWT_SECRET` es obligatorio: genera uno con `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+- UI: [http://localhost:8080](http://localhost:8080) — `admin` / `admin` (local development only).
+- Enable the `zomato_batch` DAG.
+- `AIRFLOW_JWT_SECRET` is mandatory: generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 
 ---
 
-## Seguridad
+## Security
 
-- **Nada sensible se versiona.** `.gitignore` excluye `profiles.yml`, `.user.yml`, `.env`, `.env.*` (salvo los `*.env.example`), `logs/`, `target/`, `dbt_packages/` y `__pycache__/`.
-- `profiles.yml` obtiene cuenta, usuario y contraseña desde variables de entorno con `env_var('SNOWFLAKE_ACCOUNT')`, `env_var('SNOWFLAKE_USER')` y `env_var('SNOWFLAKE_PASSWORD')`.
-- Los scripts de IA y Airflow leen sus credenciales desde `ai/.env` y `airflow/.env`, que están ignorados por Git.
-- El secreto JWT de Airflow es obligatorio vía `AIRFLOW_JWT_SECRET` y no tiene valor por defecto en `docker-compose.yaml`.
-- Las credenciales locales (`postgres/airflow` y `admin/admin`) son solo para el entorno de desarrollo local; no reutilices esas contraseñas en producción.
+- **Nothing sensitive is versioned.** `.gitignore` excludes `profiles.yml`, `.user.yml`, `.env`, `.env.*` (except `*.env.example`), `logs/`, `target/`, `dbt_packages/` and `__pycache__/`.
+- `profiles.yml` reads account, user and password from environment variables.
+- AI and Airflow scripts read credentials from `ai/.env` and `airflow/.env`, both ignored by Git.
+- `AIRFLOW_JWT_SECRET` is required with no default in `docker-compose.yaml`.
+- Local credentials (`postgres/airflow`, `admin/admin`) are for local development only.
+
 ---
 
-## Autor
+## Limitations & next steps
 
-**Edwin Mejía** — [@EdwinMejiaMarin](https://github.com/EdwinMejiaMarin)
+- **Demo-scale data:** 10M orders prove the pipeline, but the uniform city/cancellation/delivery patterns limit real-world interpretation; swap in a production feed with real geography, costs and delivery partners.
+- **AI pilot only:** 30 of 300,000 reviews are enriched; LLM cost, rate limits and evaluation need planning before full-corpus enrichment.
+- **No CI/CD or production scheduler yet:** dbt tests run through Airflow locally; add GitHub Actions CI, dbt source freshness, Slack/PagerDuty alerts and Snowflake cost monitoring.
+- **No cost or promotion data:** unit economics and promotion ROI are out of scope until finance data is modelled.
+- **Next:** deploy Streamlit apps (SSO), add CI, scale enrichment in batches, add a semantic layer/metrics definitions for BI.
+
+## Author
+
+**Edwin Mejía** — [@EdwinMejiaMarin](https://github.com/EdwinMejiaMarin) · [LinkedIn](https://www.linkedin.com/in/edwin-andres-mejia-marin-6a3646368/)
