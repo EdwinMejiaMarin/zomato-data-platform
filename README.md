@@ -207,8 +207,6 @@ docker compose up -d --build
 - Los scripts de IA y Airflow leen sus credenciales desde `ai/.env` y `airflow/.env`, que están ignorados por Git.
 - El secreto JWT de Airflow es obligatorio vía `AIRFLOW_JWT_SECRET` y no tiene valor por defecto en `docker-compose.yaml`.
 - Las credenciales locales (`postgres/airflow` y `admin/admin`) son solo para el entorno de desarrollo local; no reutilices esas contraseñas en producción.
-- Si sospechas que una credencial se filtró, **rótala de inmediato** y actualiza tus variables de entorno/`.env`.
-
 ---
 
 ## Autor
