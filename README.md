@@ -1,6 +1,6 @@
 # Zomato Data Platform
 
-**English** | [Espa?ol](README.es.md)
+**English** | [Español](README.es.md)
 
 ![dbt](https://img.shields.io/badge/dbt-Snowflake-FF694B?logo=dbt&logoColor=white)
 ![Airflow](https://img.shields.io/badge/Airflow-3.x-017CEE?logo=apacheairflow&logoColor=white)
